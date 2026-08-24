@@ -197,15 +197,16 @@ pub(super) fn render_settings_overlay(app: &AppState, frame: &mut Frame, area: R
                 .add_modifier(Modifier::BOLD),
         );
 
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(" ↑↓", Style::default().fg(p.overlay0)),
-                Span::styled(" select  ", Style::default().fg(p.overlay1)),
-                Span::styled("tab", Style::default().fg(p.overlay0)),
-                Span::styled(" section", Style::default().fg(p.overlay1)),
-            ])),
-            footer_rows[0],
-        );
+        // The Integrations section has no cursor and no arrow-key handling,
+        // so it must not advertise `↑↓ select`.
+        let mut hint_spans = Vec::new();
+        if app.settings.section != SettingsSection::Integrations {
+            hint_spans.push(Span::styled(" ↑↓", Style::default().fg(p.overlay0)));
+            hint_spans.push(Span::styled(" select  ", Style::default().fg(p.overlay1)));
+        }
+        hint_spans.push(Span::styled("tab", Style::default().fg(p.overlay0)));
+        hint_spans.push(Span::styled(" section", Style::default().fg(p.overlay1)));
+        frame.render_widget(Paragraph::new(Line::from(hint_spans)), footer_rows[0]);
     }
 }
 
@@ -421,4 +422,50 @@ fn render_settings_toggle(
         p,
         1,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::{state::SettingsSection, AppState};
+    use ratatui::{backend::TestBackend, layout::Rect, Terminal};
+
+    use super::{render_settings_overlay, settings_popup_height};
+
+    fn render_settings_to_string(section: SettingsSection) -> String {
+        let mut app = AppState::test_new();
+        app.settings.section = section;
+        let area = Rect::new(0, 0, 100, settings_popup_height(&app).max(24));
+        let mut terminal = Terminal::new(TestBackend::new(area.width, area.height))
+            .expect("test terminal should initialize");
+        terminal
+            .draw(|frame| render_settings_overlay(&app, frame, area))
+            .expect("settings overlay should render");
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol().to_string())
+            .collect::<String>()
+    }
+
+    #[test]
+    fn cursor_sections_hint_arrow_key_selection() {
+        let rendered = render_settings_to_string(SettingsSection::Theme);
+        assert!(
+            rendered.contains('↑'),
+            "theme section should hint ↑↓ select"
+        );
+        assert!(rendered.contains("select"));
+    }
+
+    #[test]
+    fn integrations_section_does_not_hint_selection() {
+        let rendered = render_settings_to_string(SettingsSection::Integrations);
+        assert!(
+            !rendered.contains("select"),
+            "integrations section has no arrow-key selection to hint"
+        );
+        assert!(rendered.contains("tab"), "section movement hint stays");
+    }
 }
