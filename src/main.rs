@@ -115,9 +115,7 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # onboarding = true
 
 [theme]
-# Built-in themes: catppuccin, terminal, tokyo-night, dracula, nord,
-#                  gruvbox, one-dark, solarized, kanagawa, rose-pine,
-#                  vesper
+__HERDR_BUILTIN_THEMES__
 # name = "catppuccin"
 
 # Follow host terminal light/dark appearance and switch Herdr UI themes.
@@ -480,6 +478,38 @@ pane_history = false
 # scrollback_limit_bytes = 10000000
 "##;
 
+// The `[theme]` block carries a `__HERDR_BUILTIN_THEMES__` placeholder that
+// default_config_text() fills in from THEME_NAMES, so the printed reference
+// can never drift from the themes this binary actually supports.
+fn builtin_themes_comment() -> String {
+    const CONTINUATION_PREFIX: &str = "#                  ";
+    const MAX_LINE_WIDTH: usize = 74;
+
+    let mut comment = String::from("# Built-in themes:");
+    let mut column = comment.chars().count();
+    for (index, name) in crate::config::THEME_NAMES.iter().enumerate() {
+        if index == 0 {
+            comment.push(' ');
+            column += 1;
+        } else if column + 2 + name.len() > MAX_LINE_WIDTH {
+            comment.push(',');
+            comment.push('\n');
+            comment.push_str(CONTINUATION_PREFIX);
+            column = CONTINUATION_PREFIX.chars().count();
+        } else {
+            comment.push_str(", ");
+            column += 2;
+        }
+        comment.push_str(name);
+        column += name.len();
+    }
+    comment
+}
+
+fn default_config_text() -> String {
+    DEFAULT_CONFIG.replace("__HERDR_BUILTIN_THEMES__", &builtin_themes_comment())
+}
+
 // Bundled at build time so the printed skill always matches this binary's release.
 const SKILL: &str = include_str!("../skills/herdr/SKILL.md");
 
@@ -746,7 +776,7 @@ fn main() -> io::Result<()> {
 
     if args.iter().any(|a| a == "--default-config") {
         platform::begin_cli_output();
-        print!("{DEFAULT_CONFIG}");
+        print!("{}", default_config_text());
         return Ok(());
     }
 
@@ -946,6 +976,25 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_config_lists_every_builtin_theme() {
+        let text = default_config_text();
+        for name in crate::config::THEME_NAMES {
+            assert!(
+                text.contains(&format!(" {name},"))
+                    || text.contains(&format!(" {name}\n"))
+                    || text.ends_with(&format!(" {name}")),
+                "default config should list built-in theme {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_config_has_no_leftover_placeholders() {
+        let text = default_config_text();
+        assert!(!text.contains("__HERDR_"));
+    }
 
     #[test]
     fn nested_herdr_blocks_when_env_is_set() {
